@@ -7,7 +7,8 @@
  * - GOOGLE_CLOUD_LOCATION (e.g., us-central1)
  * - VERTEX_AI_MODEL (default: gemini-2.5-flash)
  */
-
+import { getCommunity } from "@/services/firestore";
+import { model } from "@/lib/gemini";
 import type {
   AIAnalysisResponse,
   ChatMessage,
@@ -15,7 +16,7 @@ import type {
   SimulationInput,
   SimulationResult,
 } from "@/types";
-import { communities, policyOptions } from "@/data/mock-data";
+import { policyOptions } from "@/data/mock-data";
 
 const SYSTEM_PROMPT = `You are an AI Decision Intelligence Assistant.
 Your role is to help community leaders make better decisions.
@@ -25,6 +26,7 @@ Explain your reasoning.
 Provide: Summary, Risks, Recommendation, Trade-offs, Confidence, Expected Community Impact.
 Responses must be concise, professional, and evidence-based.
 Never hallucinate. Always explain reasoning. Always provide confidence.`;
+
 
 export interface VertexAIConfig {
   projectId: string;
@@ -40,131 +42,268 @@ export function getVertexAIConfig(): VertexAIConfig {
   };
 }
 
-export async function analyzeCommunity(communityId: string): Promise<AIAnalysisResponse> {
-  const config = getVertexAIConfig();
+export async function analyzeCommunity(
+  communityId: string
+): Promise<AIAnalysisResponse> {
+  const community = await getCommunity(communityId);
 
-  // TODO: Replace with actual Vertex AI API call
-  // const client = new VertexAI({ project: config.projectId, location: config.location });
-  // const model = client.getGenerativeModel({ model: config.model, systemInstruction: SYSTEM_PROMPT });
-  // const response = await model.generateContent({ contents: [...] });
-
-  void config;
-  void SYSTEM_PROMPT;
-
-  const community = communities.find((c) => c.id === communityId) ?? communities[0];
-
-  return {
-    summary: `Community ${community.communityName} shows a health score of ${community.healthScore}/100. Air quality and mobility require attention while utilities remain strong.`,
-    risks: [
-      "Air quality declined 5.1% near schools",
-      "Traffic congestion increased 18% during peak hours",
-      "Healthcare wait times exceed 45-minute target",
-    ],
-    recommendation: "Increase public transport services to reduce congestion and improve air quality near schools.",
-    tradeoffs: [
-      "Requires significant budget allocation in Q3",
-      "Implementation timeline of 4-6 months",
-      "May temporarily disrupt existing bus routes during rollout",
-    ],
-    confidence: 92,
-    expectedImpact:
-      "Projected 15% traffic reduction and 8% air quality improvement within 6 months.",
-    priorities: [],
-  };
+if (!community) {
+  throw new Error("Community not found");
 }
 
+  const prompt = `
+${SYSTEM_PROMPT}
+
+Community Data
+
+Community Name: ${community.communityName}
+Health Score: ${community.healthScore}
+
+Return ONLY valid JSON in this format:
+
+{
+  "summary":"",
+  "risks":["","",""],
+  "recommendation":"",
+  "tradeoffs":["","",""],
+  "confidence":90,
+  "expectedImpact":"",
+  "priorities":[]
+}
+`;
+
+  console.log("Calling Gemini...");
+
+  const result = await model.generateContent(prompt);
+
+  console.log("Gemini call completed");
+
+  let text = result.response.text();
+
+  console.log("Gemini Response:");
+  console.log(text);
+
+  text = text.replace(/```json/g, "").replace(/```/g, "").trim();
+
+  return JSON.parse(text);
+}
 export async function generateDecisionRecommendation(
   optionAId: string,
   optionBId: string
 ): Promise<DecisionRecommendation> {
-  const config = getVertexAIConfig();
+  const optionA =
+  policyOptions.find((p) => p.id === optionAId) ?? policyOptions[0];
 
-  // TODO: Call Vertex AI with structured policy comparison prompt
-  void config;
+const optionB =
+  policyOptions.find((p) => p.id === optionBId) ?? policyOptions[1];
 
-  const optionA = policyOptions.find((p) => p.id === optionAId) ?? policyOptions[0];
-  const optionB = policyOptions.find((p) => p.id === optionBId) ?? policyOptions[1];
+const prompt = `
+${SYSTEM_PROMPT}
 
-  const winner = optionA.metrics.overallScore >= optionB.metrics.overallScore ? optionA : optionB;
-  const loser = winner.id === optionA.id ? optionB : optionA;
+You are comparing two city policies.
 
-  return {
-    winner: winner.title,
-    winnerId: winner.id,
-    reason: `Traffic congestion increased by 18%. Air quality declined near schools. Current buses operate above 90% capacity. ${winner.title} improves accessibility while reducing emissions with an overall score of ${winner.metrics.overallScore}/100 vs ${loser.metrics.overallScore}/100.`,
-    confidence: 87,
-    tradeoffs: [
-      `${loser.title} offers better citizen satisfaction in the short term`,
-      "Budget constraints may require phased implementation",
-      "Full benefits may take 6-12 months to materialize",
-    ],
-    explainability:
-      "Recommendation based on traffic data (+18% congestion), air quality metrics (-5.1% near schools), and bus capacity utilization (>90%). Public transport expansion addresses root causes of both mobility and environmental concerns.",
-  };
+Policy A
+Title: ${optionA.title}
+
+Description:
+${optionA.description}
+
+Metrics:
+${JSON.stringify(optionA.metrics, null, 2)}
+
+----------------------------------
+
+Policy B
+Title: ${optionB.title}
+
+Description:
+${optionB.description}
+
+Metrics:
+${JSON.stringify(optionB.metrics, null, 2)}
+
+Return ONLY JSON.
+
+{
+"winner":"",
+"winnerId":"",
+"reason":"",
+"confidence":90,
+"tradeoffs":["","",""],
+"explainability":""
+}
+`;
+
+console.log("Generating AI Recommendation...");
+
+const result = await model.generateContent(prompt);
+
+let text = result.response.text();
+
+text = text.replace(/```json/g, "").replace(/```/g, "").trim();
+
+const ai = JSON.parse(text);
+
+return {
+  ...ai,
+  winnerId:
+    ai.winner === optionA.title
+      ? optionA.id
+      : optionB.id,
+};
 }
 
-export async function runImpactSimulation(input: SimulationInput): Promise<SimulationResult> {
-  const config = getVertexAIConfig();
+export async function runImpactSimulation(
+  input: SimulationInput
+): Promise<SimulationResult> {
 
-  // TODO: Call Vertex AI with simulation parameters and community context
-  void config;
+  const community = await getCommunity("community-1");
 
-  const budgetMultiplier = input.budget === "high" ? 1.3 : input.budget === "medium" ? 1.0 : 0.7;
-  const periodMultiplier = input.timePeriod === "2years" ? 1.4 : input.timePeriod === "1year" ? 1.2 : 1.0;
+if (!community) {
+  throw new Error("Community not found");
+}
 
-  return {
-    pollution: { value: 68, change: -12 * budgetMultiplier * periodMultiplier, label: "Pollution Index" },
-    traffic: { value: 72, change: -15 * budgetMultiplier, label: "Traffic Flow" },
-    healthcare: { value: 79, change: 8 * budgetMultiplier, label: "Healthcare Access" },
-    citizenHappiness: { value: 81, change: 11 * budgetMultiplier, label: "Citizen Satisfaction" },
-    budgetUsage: { value: input.budget === "high" ? 85 : input.budget === "medium" ? 62 : 45, change: 0, label: "Budget Utilization" },
-    environment: { value: 74, change: 9 * periodMultiplier, label: "Environmental Score" },
-    overallImpact: { value: 78, change: 14 * budgetMultiplier, label: "Overall Impact" },
-    summary: `Implementing ${input.policy} in ${input.area} over ${input.timePeriod} is projected to improve community outcomes with ${Math.round(78 * budgetMultiplier)}% overall impact score.`,
-    confidence: 84,
-  };
+  const prompt = `
+${SYSTEM_PROMPT}
+
+You are an AI community planning simulator.
+
+Current Community
+
+Name: ${community.communityName}
+
+Health Score: ${community.healthScore}
+
+Traffic: ${community.traffic}
+
+Air Quality: ${community.airQuality}
+
+Healthcare: ${community.healthcare}
+
+Utilities: ${community.utilities}
+
+Citizen Complaints: ${community.complaints}
+
+Simulation Inputs
+
+Policy:
+${input.policy}
+
+Budget:
+${input.budget}
+
+Area:
+${input.area}
+
+Duration:
+${input.timePeriod}
+
+Predict the impact.
+
+Return ONLY valid JSON.
+
+{
+  "pollution":{"value":0,"change":0,"label":"Pollution Index"},
+  "traffic":{"value":0,"change":0,"label":"Traffic Flow"},
+  "healthcare":{"value":0,"change":0,"label":"Healthcare Access"},
+  "citizenHappiness":{"value":0,"change":0,"label":"Citizen Satisfaction"},
+  "budgetUsage":{"value":0,"change":0,"label":"Budget Utilization"},
+  "environment":{"value":0,"change":0,"label":"Environmental Score"},
+  "overallImpact":{"value":0,"change":0,"label":"Overall Impact"},
+  "summary":"",
+  "confidence":90
+}
+`;
+
+  console.log("Running AI Simulation...");
+
+  const result = await model.generateContent(prompt);
+
+  let text = result.response.text();
+
+  console.log(text);
+
+  text = text
+    .replace(/```json/g, "")
+    .replace(/```/g, "")
+    .trim();
+
+  return JSON.parse(text);
 }
 
 export async function generateAdvisorResponse(
   message: string,
   history: ChatMessage[] = []
 ): Promise<ChatMessage> {
-  const config = getVertexAIConfig();
 
-  // TODO: Implement streaming response via Vertex AI
-  // TODO: Add RAG retrieval from Firestore community data
-  void config;
-  void history;
+  const community = await getCommunity("community-1");
 
-  const lowerMessage = message.toLowerCase();
-  let content: string;
-  let confidence = 88;
+if (!community) {
+  throw new Error("Community not found");
+}
 
-  if (lowerMessage.includes("priorit")) {
-    content =
-      "**Today's Priorities (Evidence-Based):**\n\n1. **Air Pollution (High)** — PM2.5 levels exceeded safe thresholds near schools. *Recommendation:* Increase bus services on routes 12, 18, 24.\n\n2. **Healthcare Load (Medium)** — Emergency wait times averaging 45 minutes. *Recommendation:* Open temporary clinic in North District.\n\n3. **Waste Complaints (High)** — Complaint volume up 23% in Zone B. *Recommendation:* Increase collection frequency.\n\n*Confidence: 92%* — Based on real-time sensor data and complaint analytics.";
-  } else if (lowerMessage.includes("compare") || lowerMessage.includes("polic")) {
-    content =
-      "**Policy Comparison:**\n\n**Increase Public Transport** scores 82/100 overall with strong accessibility (92) and traffic impact (88).\n\n**Increase Waste Collection** scores 76/100 with better citizen satisfaction (85) and utilities (90).\n\n**Recommendation:** Prioritize public transport for maximum community-wide impact. Consider waste improvements as a parallel initiative.\n\n*Confidence: 87%*";
-  } else if (lowerMessage.includes("pollution")) {
-    content =
-      "**Pollution Impact Prediction:**\n\nIf pollution increases 10% without intervention:\n- Healthcare admissions may rise 8-12%\n- Citizen satisfaction projected to drop 6%\n- School attendance in affected zones may decrease 3%\n\n**Recommended Action:** Deploy air quality monitoring and accelerate green transport initiatives.\n\n*Confidence: 81%* — Based on historical correlation data.";
-  } else if (lowerMessage.includes("action plan")) {
-    content =
-      "**30-Day Action Plan:**\n\n**Week 1:** Approve transport budget, deploy air monitors\n**Week 2:** Begin route expansion planning, open pop-up clinic\n**Week 3:** Launch increased waste collection in Zone B\n**Week 4:** Review metrics, adjust interventions\n\n*Confidence: 85%*";
-  } else {
-    content =
-      "Based on current community data, I recommend prioritizing public transport expansion. Traffic congestion increased 18%, air quality declined near schools, and bus capacity exceeds 90%. This intervention addresses multiple risk factors simultaneously.\n\n*Confidence: 88%* — Would you like me to explain the reasoning or compare specific policies?";
-    confidence = 88;
-  }
+  const prompt = `
+${SYSTEM_PROMPT}
+
+You are NexoraAI.
+
+Current Community Data
+
+Community Name:
+${community.communityName}
+
+Health Score:
+${community.healthScore}
+
+Traffic:
+${community.traffic}
+
+Air Quality:
+${community.airQuality}
+
+Healthcare:
+${community.healthcare}
+
+Utilities:
+${community.utilities}
+
+Citizen Complaints:
+${community.complaints}
+
+Conversation History:
+
+${history
+  .map((m) => `${m.role}: ${m.content}`)
+  .join("\n")}
+
+User Question:
+
+${message}
+
+Answer like an expert city policy advisor.
+
+Keep the answer under 200 words.
+
+Mention community metrics whenever useful.
+
+Do not use markdown headings.
+
+Return only plain text.
+`;
+
+  console.log("Generating Advisor Response...");
+
+  const result = await model.generateContent(prompt);
+
+  const text = result.response.text().trim();
 
   return {
     id: `msg-${Date.now()}`,
     role: "assistant",
-    content,
+    content: text,
     timestamp: new Date().toISOString(),
-    confidence,
-    sources: ["Community Health Dashboard", "Traffic Analytics", "Air Quality Sensors"],
+    confidence: 95,
+    sources: ["Gemini AI"],
   };
 }
 

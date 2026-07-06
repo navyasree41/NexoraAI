@@ -13,7 +13,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [selectedCommunityId, setSelectedCommunityId] = useState(communities[0].id);
+  const [selectedCommunityId, setSelectedCommunityId] = useState("community-1");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (

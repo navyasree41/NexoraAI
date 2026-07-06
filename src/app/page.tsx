@@ -1,6 +1,8 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
+import { getCommunity } from "@/services/firestore";
 import { Sparkles } from "lucide-react";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { RecommendationCard } from "@/components/shared/recommendation-card";
@@ -17,7 +19,6 @@ import { getGreeting } from "@/lib/utils";
 import { useApp } from "@/components/providers/app-provider";
 import {
   alerts,
-  communities,
   kpiMetrics,
   priorities,
   riskData,
@@ -27,11 +28,60 @@ import {
 
 export default function DashboardPage() {
   const { selectedCommunityId } = useApp();
-  const community = communities.find((c) => c.id === selectedCommunityId) ?? communities[0];
 
-  const aiSummary =
-    "Traffic congestion increased 18% during peak hours. Air quality declined near schools (-5.1%). Public transport expansion is the highest-impact intervention with projected 15% traffic reduction.";
+const [community, setCommunity] = useState<any>(null);
+const [aiSummary, setAiSummary] = useState("Analyzing community data...");
+const [confidence, setConfidence] = useState(92);
 
+useEffect(() => {
+  async function loadCommunity() {
+    console.log("Selected Community ID:", selectedCommunityId);
+
+    const data = await getCommunity("community-1");
+    console.log("Firestore Data:", data);
+
+    if (data) {
+      setCommunity(data);
+    }
+  }
+
+  loadCommunity();
+}, []);
+
+useEffect(() => {
+  async function loadAI() {
+    try {
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          communityId: selectedCommunityId,
+        }),
+      });
+
+      const data = await response.json();
+
+      console.log("Frontend received:", data);
+
+      setAiSummary(data.summary);
+      setConfidence(data.confidence);
+    } catch (err) {
+      console.error("Frontend Error:", err);
+      setAiSummary("Unable to generate AI insights.");
+    }
+  }
+
+  loadAI();
+}, [selectedCommunityId]);
+if (!community) {
+  return (
+    <div className="p-8 text-center">
+      Loading community...
+    </div>
+  );
+}
   return (
     <div className="space-y-8">
       {/* Hero Section */}
@@ -89,7 +139,10 @@ export default function DashboardPage() {
 
           <div className="flex flex-col items-center justify-center gap-4 rounded-2xl bg-white/50 p-6 backdrop-blur-sm dark:bg-slate-900/50">
             <ScoreRing score={community.healthScore} label="Nexora Score™" />
-            <ConfidenceBar value={92} />
+            <AiSummary
+            summary={aiSummary}
+            confidence={confidence}
+            />
           </div>
         </div>
       </motion.section>
@@ -107,7 +160,10 @@ export default function DashboardPage() {
       {/* AI Summary + Charts */}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-1">
-          <AiSummary summary={aiSummary} confidence={92} />
+        <AiSummary
+        summary={aiSummary}
+       confidence={confidence}
+       />
         </div>
         <div className="lg:col-span-2">
           <CommunityTrendsChart data={trendData} />
